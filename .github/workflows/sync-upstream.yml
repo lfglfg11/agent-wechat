@@ -1,0 +1,27 @@
+name: Sync upstream mirror (backup)
+on:
+  schedule:
+    - cron: "30 3 * * *"   # 11:30 Beijing time daily
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Merge upstream main via GitHub official API
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api -X POST repos/${{ github.repository }}/merge-upstream -f branch=main --jq '.message' || true
+
+      - name: Mirror upstream tags (prevent takedown loss)
+        run: |
+          git clone --bare --filter=blob:none https://github.com/thisnick/agent-wechat.git upstream.git
+          cd upstream.git
+          git for-each-ref --format='%(refname)' refs/tags | while read ref; do
+            git push "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" "$ref" 2>/dev/null || true
+          done
+          echo "Tags mirrored."
