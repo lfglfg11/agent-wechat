@@ -1,0 +1,36 @@
+name: Sync upstream mirror (backup)
+on:
+  schedule:
+    - cron: "30 3,15 * * *"   # 11:30 & 23:30 Beijing time daily
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Merge upstream main via GitHub official API (fail loudly on error)
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_PAT }}
+        run: |
+          set -e
+          echo "Calling merge-upstream..."
+          RESULT=$(gh api -X POST repos/${{ github.repository }}/merge-upstream -f branch=main --fail)
+          echo "$RESULT"
+          echo "$RESULT" | jq -r '.message'
+
+      - name: Mirror upstream tags (prevent takedown loss)
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_PAT }}
+        run: |
+          git clone --bare --filter=blob:none https://x-access-token:${{ secrets.SYNC_PAT }}@github.com/thisnick/agent-wechat.git upstream.git
+          cd upstream.git
+          COUNT=0
+          for ref in $(git for-each-ref --format='%(refname)' refs/tags); do
+            if git push "https://x-access-token:${{ secrets.SYNC_PAT }}@github.com/${{ github.repository }}.git" "$ref:$ref" 2>/dev/null; then
+              COUNT=$((COUNT+1))
+            fi
+          done
+          echo "Tags synced, new/updated pushed: $COUNT"
